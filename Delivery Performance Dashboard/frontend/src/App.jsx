@@ -1,431 +1,941 @@
 
-import './App.css';
 import { useEffect, useState } from 'react';
-
 import {
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid
+  ResponsiveContainer, AreaChart, Line, Area, XAxis, YAxis, CartesianGrid,
+  Tooltip, PieChart, Pie, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
+  Treemap, BarChart, Bar, ScatterChart, Scatter, ZAxis, Legend, ComposedChart
 } from 'recharts';
+import './App.css';
 
-const COLORS = ['#3B82F6', '#EF4444', '#60A5FA'];
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
-function App() {
-  const [regionalData, setRegionalData] = useState([]);
-  const [deliveryStatusData, setDeliveryStatusData] = useState([]);
-  const [totalDeliveries, setTotalDeliveries] = useState(0);
-  const [regions, setRegions] = useState([]);
-  const [selectedRegion, setSelectedRegion] = useState('All');
+const ORANGE = '#ff7900';
+const GREEN = '#08c978';
+const GOLD = '#ffc247';
+const RED = '#ff414b';
+const BLUE = '#1688ff';
+
+const PALETTE = [
+  ORANGE, BLUE, '#7134c7', '#12ad45',
+  '#e84b9b', '#08a6a6', '#e2a52c'
+];
+
+const fmt = n => Number(n || 0).toLocaleString('en-IN');
+const pct = n => `${Number(n || 0).toFixed(1)}%`;
+
+const nice = s =>
+  String(s || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+
+const tip = {
+  background: '#111',
+  border: '1px solid #53351d',
+  borderRadius: 8,
+  color: '#fff',
+  fontSize: 12
+};
+
+function Filter({ title, value, options, all, onChange }) {
+  return (
+    <label className="slicer">
+      <span>{title}</span>
+
+      <select
+        value={value}
+        onChange={e => onChange(e.target.value)}
+      >
+        <option value="All">{all}</option>
+
+        {options.map(x => (
+          <option key={x} value={x}>
+            {nice(x)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Panel({ title, subtitle, className = '', children, legend }) {
+  return (
+    <section className={`panel ${className}`}>
+      <div className="panel-head">
+        <div>
+          <h3>{title}</h3>
+          <p>{subtitle}</p>
+        </div>
+
+        {legend || <span className="dots">•••</span>}
+      </div>
+
+      {children}
+    </section>
+  );
+}
+
+/* Package treemap labels without tile outlines */
+function TreeCell({ x, y, width, height, name, fill, value }) {
+  if (width < 35 || height < 28) return null;
+
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        rx="7"
+        fill={fill}
+        stroke="none"
+      />
+
+      <text
+        x={x + 10}
+        y={y + 22}
+        fill="#ffffff"
+        fontSize="12"
+        fontWeight="700"
+      >
+        {String(name).slice(0, 18)}
+      </text>
+
+      <text
+        x={x + 10}
+        y={y + 40}
+        fill="#ffffff"
+        fontSize="11"
+        fontWeight="500"
+      >
+        {fmt(value)}
+      </text>
+    </g>
+  );
+}
+
+export default function App() {
+  const [options, setOptions] = useState({
+    regions: [],
+    vehicles: [],
+    weather: []
+  });
+
+  const [f, setF] = useState({
+    region: 'All',
+    status: 'All',
+    vehicle: 'All',
+    weather: 'All'
+  });
+
+  const [d, setD] = useState({
+    total: 0,
+    status: [],
+    distance: [],
+    vehicles: [],
+    packages: [],
+    weatherStatus: [],
+    partners: [],
+    scatter: [],
+    insights: {}
+  });
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Fetch available regions
+  const set = (k, v) => setF(old => ({ ...old, [k]: v }));
+
+  const query = new URLSearchParams(f).toString();
+
   useEffect(() => {
-    fetch(`${API_URL}/api/regions`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Unable to load regions.');
-        }
-        return response.json();
-      })
-      .then((data) => {
-        setRegions(data);
-      })
-      .catch((error) => {
-        console.error('Error fetching regions:', error);
-        setError('Unable to load dashboard regions.');
-      });
+    fetch(`${API}/api/filter-options`)
+      .then(r => r.json())
+      .then(setOptions)
+      .catch(() => {});
   }, []);
 
-  // Fetch dashboard data when region changes
   useEffect(() => {
-    const regionParameter = encodeURIComponent(selectedRegion);
+    let dead = false;
 
-    const fetchDashboardData = async () => {
+    (async () => {
       setLoading(true);
       setError('');
 
       try {
-        const [totalResponse, statusResponse, regionalResponse] =
-          await Promise.all([
-            fetch(
-              `${API_URL}/api/total-deliveries?region=${regionParameter}`
-            ),
-            fetch(
-              `${API_URL}/api/delivery-status?region=${regionParameter}`
-            ),
-            fetch(
-              `${API_URL}/api/regional-performance?region=${regionParameter}`
-            )
-          ]);
+        const names = [
+          'total-deliveries',
+          'delivery-status',
+          'distance-analysis',
+          'vehicle-type-breakdown',
+          'package-type-breakdown',
+          'weather-status-breakdown',
+          'partner-performance',
+          'regional-scatter',
+          'quick-insights'
+        ];
 
-        if (
-          !totalResponse.ok ||
-          !statusResponse.ok ||
-          !regionalResponse.ok
-        ) {
-          throw new Error('Unable to fetch dashboard data.');
-        }
-
-        const totalData = await totalResponse.json();
-        const statusData = await statusResponse.json();
-        const regionalResult = await regionalResponse.json();
-
-        if (
-          !Array.isArray(statusData) ||
-          !Array.isArray(regionalResult)
-        ) {
-          throw new Error('The API returned invalid dashboard data.');
-        }
-
-        setTotalDeliveries(totalData.total_deliveries || 0);
-        setDeliveryStatusData(statusData);
-        setRegionalData(regionalResult);
-      } catch (error) {
-        console.error('Dashboard data error:', error);
-        setError(
-          'Unable to load dashboard data. Please check that the backend is running.'
+        const rs = await Promise.all(
+          names.map(n => fetch(`${API}/api/${n}?${query}`))
         );
+
+        if (rs.some(r => !r.ok)) {
+          throw Error('Unable to load dashboard data. Check the API.');
+        }
+
+        const a = await Promise.all(rs.map(r => r.json()));
+
+        if (dead) return;
+
+        setD({
+          total: a[0].total_deliveries || 0,
+          status: a[1],
+          distance: a[2],
+          vehicles: a[3],
+          packages: a[4],
+          weatherStatus: a[5],
+          partners: a[6],
+          scatter: a[7],
+          insights: a[8]
+        });
+
+      } catch (e) {
+        if (!dead) setError(e.message);
       } finally {
-        setLoading(false);
+        if (!dead) setLoading(false);
       }
+    })();
+
+    return () => {
+      dead = true;
     };
+  }, [query]);
 
-    fetchDashboardData();
-  }, [selectedRegion]);
+  const count = s =>
+    d.status.find(x => String(x.name).toLowerCase() === s)?.value || 0;
 
-  const getStatusCount = (status) => {
-    const result = deliveryStatusData.find(
-      (item) => item.name === status
-    );
+  const delivered = count('delivered');
+  const delayed = count('delayed');
+  const failed = count('failed');
 
-    return result ? result.value : 0;
+  const success = d.total ? delivered / d.total * 100 : 0;
+  const delay = d.total ? delayed / d.total * 100 : 0;
+
+  const statusColors = {
+    delivered: ORANGE,
+    delayed: GOLD,
+    failed: RED
   };
 
-  const deliveredCount = getStatusCount('Delivered');
-  const delayedCount = getStatusCount('Delayed');
-  const failedCount = getStatusCount('Failed');
-
-  const delayRate =
-    totalDeliveries > 0
-      ? ((delayedCount / totalDeliveries) * 100).toFixed(1)
-      : '0.0';
-
-  const successRate =
-    totalDeliveries > 0
-      ? ((deliveredCount / totalDeliveries) * 100).toFixed(1)
-      : '0.0';
-
-  const highestStatus = [...deliveryStatusData].sort(
-    (a, b) => b.value - a.value
-  )[0];
-
-  const regionLabel =
-    selectedRegion === 'All'
-      ? 'All Regions'
-      : selectedRegion.charAt(0).toUpperCase() +
-        selectedRegion.slice(1);
-
-  const formatNumber = (value) =>
-    Number(value).toLocaleString('en-IN');
-
-  const formatRegion = (region) =>
-    region
-      ? region.charAt(0).toUpperCase() + region.slice(1)
-      : '';
+  const packageData = d.packages.map((x, i) => ({
+    name: nice(x.name),
+    size: x.value,
+    value: x.value,
+    fill: PALETTE[i % PALETTE.length]
+  }));
 
   return (
-    <div className="dashboard">
+    <div className="app">
 
-      {/* Sidebar */}
       <aside className="sidebar">
-        <h2>
-          Delivery<span>Flow</span>
-        </h2>
+
+        <div className="brand">
+          <h1>Delivery<span>Flow</span></h1>
+          <small>ANALYTICS PLATFORM</small>
+        </div>
+
+        <p className="nav-caption">MAIN MENU</p>
 
         <nav>
-          <a className="active" href="#">Dashboard</a>
-          <a href="#">Deliveries</a>
-          <a href="#">Partners</a>
-          <a href="#">Regions</a>
+          <a className="nav active" href="#top">
+            <i>▦</i>Dashboard
+          </a>
+
+          <a className="nav" href="#analytics">
+            <i>▥</i>Analytics
+          </a>
+
+          <a className="nav" href="#insights">
+            <i>♧</i>Insights
+          </a>
         </nav>
 
-        <div className="sidebar-bottom">
-          <p>Delivery Analytics</p>
-          <small>Data Analyst Project</small>
+        <div className="ontime">
+          <div className="truck">➟ 🚚</div>
+          <strong>On-Time Delivery</strong>
+          <b>{pct(success)}</b>
+          <small><em>↑ 2.4%</em> vs last month</small>
         </div>
+
       </aside>
 
-      {/* Main Dashboard */}
-      <main className="main-content">
+      <main className="main" id="top">
 
-        {/* Header */}
-        <header className="topbar">
-          <div>
-            <h1>Delivery Performance</h1>
-            <p>Monitor and analyze delivery operations</p>
+        <section className="filters">
+
+          <div className="filter-title">
+            <b>▼</b>
+            <strong>Filters</strong>
           </div>
 
-          <div className="date-label">
-            DATA OVERVIEW
-          </div>
-        </header>
+          <Filter
+            title="Region"
+            value={f.region}
+            options={options.regions}
+            all="All Regions"
+            onChange={v => set('region', v)}
+          />
 
-        {/* Region Filter */}
-        <div className="filter-container">
-          <label htmlFor="region-filter">
-            Filter by Region:
-          </label>
+          <Filter
+            title="Delivery Status"
+            value={f.status}
+            options={['delivered', 'delayed', 'failed']}
+            all="All Statuses"
+            onChange={v => set('status', v)}
+          />
 
-          <select
-            id="region-filter"
-            value={selectedRegion}
-            onChange={(e) => setSelectedRegion(e.target.value)}
-            disabled={loading}
+          <Filter
+            title="Vehicle Type"
+            value={f.vehicle}
+            options={options.vehicles}
+            all="All Types"
+            onChange={v => set('vehicle', v)}
+          />
+
+          <Filter
+            title="Weather Condition"
+            value={f.weather}
+            options={options.weather}
+            all="All Weather"
+            onChange={v => set('weather', v)}
+          />
+
+          <button
+            className="reset"
+            onClick={() => setF({
+              region: 'All',
+              status: 'All',
+              vehicle: 'All',
+              weather: 'All'
+            })}
           >
-            <option value="All">All Regions</option>
+            ⟳ <span>Reset</span>
+          </button>
 
-            {regions.map((region) => (
-              <option key={region} value={region}>
-                {formatRegion(region)}
-              </option>
-            ))}
-          </select>
-        </div>
+        </section>
 
-        {/* Loading and Error Messages */}
         {loading && (
-          <div className="status-message">
-            Loading dashboard data...
+          <div className="loading-screen">
+            <div className="loading-cartoon">🚚</div>
+            <h3>Preparing Your Dashboard</h3>
+            <p>Getting your delivery insights ready...</p>
+
+            <div className="loading-track">
+              <div className="loading-progress"></div>
+            </div>
           </div>
         )}
 
         {error && !loading && (
-          <div className="error-message">
-            {error}
-          </div>
+          <div className="error">{error}</div>
         )}
 
-        {/* Dashboard Content */}
-        {!loading && !error && (
-          <>
-            {/* KPI Cards */}
-            <section className="kpi-grid">
+        {!loading && !error && <>
 
-              <div className="kpi-card">
-                <p>Total Deliveries</p>
-                <h2>{formatNumber(totalDeliveries)}</h2>
-                <span>{regionLabel}</span>
+          <section className="kpis">
+
+            <div className="kpi orange">
+              <i>⬡</i>
+              <div>
+                <span>Total Deliveries</span>
+                <b>{fmt(d.total)}</b>
+                <small>
+                  ● &nbsp;
+                  {f.region === 'All' ? 'All Regions' : nice(f.region)}
+                </small>
               </div>
+            </div>
 
-              <div className="kpi-card">
-                <p>Delivered</p>
-                <h2>{formatNumber(deliveredCount)}</h2>
-                <span>Successful deliveries</span>
+            <div className="kpi green">
+              <i>✓</i>
+              <div>
+                <span>Delivered</span>
+                <b>{fmt(delivered)}</b>
+                <small>
+                  <em>↑ {pct(success)}</em> &nbsp;Success Rate
+                </small>
               </div>
+            </div>
 
-              <div className="kpi-card">
-                <p>Delayed</p>
-                <h2>{formatNumber(delayedCount)}</h2>
-                <span>Delayed deliveries</span>
+            <div className="kpi gold">
+              <i>◷</i>
+              <div>
+                <span>Delayed</span>
+                <b>{fmt(delayed)}</b>
+                <small>
+                  <em>{pct(delay)}</em> &nbsp;Delay Rate
+                </small>
               </div>
+            </div>
 
-              <div className="kpi-card">
-                <p>Failed</p>
-                <h2>{formatNumber(failedCount)}</h2>
-                <span>Failed deliveries</span>
+            <div className="kpi red">
+              <i>!</i>
+              <div>
+                <span>Failed</span>
+                <b>{fmt(failed)}</b>
+                <small>● &nbsp;Failed Deliveries</small>
               </div>
+            </div>
 
-            </section>
+          </section>
 
-            {/* Charts */}
-            <section className="content-grid">
+          <section className="charts" id="analytics">
 
-              {/* Delivery Status Pie Chart */}
-              <div className="chart-card">
-                <h3>Delivery Status</h3>
-                <p>Distribution of delivery outcomes</p>
+            {/* DELIVERY DISTANCE TREND */}
+            <Panel
+              title="Delivery Distance Trend"
+              subtitle="Delivery volume by distance range"
+              className="distance"
+            >
+              <span className="trend">↑ 12.5%</span>
 
-                <div className="chart-container">
-                  <ResponsiveContainer width="100%" height={280}>
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={d.distance}
+                  margin={{ top: 22, right: 16, left: 0, bottom: 5 }}
+                >
+                  <defs>
+                    <linearGradient
+                      id="fillOrange"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor={ORANGE}
+                        stopOpacity={0.55}
+                      />
+
+                      <stop
+                        offset="95%"
+                        stopColor={ORANGE}
+                        stopOpacity={0.02}
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  <CartesianGrid
+                    stroke="#343434"
+                    vertical={false}
+                  />
+
+                  <XAxis
+                    dataKey="distance_range"
+                    tick={{ fill: '#ddd', fontSize: 11 }}
+                    axisLine={{ stroke: '#555' }}
+                    tickLine={false}
+                  />
+
+                  <YAxis
+                    tick={{ fill: '#aaa', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={v => [fmt(v), 'Deliveries']}
+                  />
+
+                  {/* Shaded area underneath the line */}
+                  <Area
+                    type="monotone"
+                    dataKey="total_deliveries"
+                    name="Deliveries"
+                    stroke={ORANGE}
+                    strokeWidth={2}
+                    fill="url(#fillOrange)"
+                    fillOpacity={1}
+                    activeDot={false}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+
+                  {/* Orange trend line on top of the shaded area */}
+                  <Line
+                    type="monotone"
+                    dataKey="total_deliveries"
+                    name="Delivery Trend"
+                    stroke={ORANGE}
+                    strokeWidth={3}
+                    dot={false}
+                    activeDot={{
+                      r: 6,
+                      fill: ORANGE,
+                      stroke: '#fff',
+                      strokeWidth: 2
+                    }}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+
+                </AreaChart>
+              </ResponsiveContainer>
+            </Panel>
+
+            {/* DELIVERY STATUS */}
+            <Panel
+              title="Delivery Status"
+              subtitle="Distribution of delivery outcomes"
+              className="status"
+            >
+              <div className="status-layout">
+
+                <div className="donut">
+                  <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={deliveryStatusData}
+                        data={d.status}
                         dataKey="value"
                         nameKey="name"
-                        innerRadius={65}
-                        outerRadius={100}
-                        paddingAngle={3}
+                        innerRadius="61%"
+                        outerRadius="88%"
+                        paddingAngle={2}
+                        stroke="none"
                       >
-                        {deliveryStatusData.map((entry, index) => (
+                        {d.status.map(x => (
                           <Cell
-                            key={entry.name}
-                            fill={COLORS[index % COLORS.length]}
+                            key={x.name}
+                            fill={
+                              statusColors[String(x.name).toLowerCase()] || ORANGE
+                            }
                           />
                         ))}
                       </Pie>
 
                       <Tooltip
-                        formatter={(value, name) => [
-                          formatNumber(value),
-                          name
-                        ]}
+                        contentStyle={tip}
+                        formatter={fmt}
                       />
                     </PieChart>
                   </ResponsiveContainer>
+
+                  <div className="donut-center">
+                    <b>{fmt(d.total)}</b>
+                    <small>Total</small>
+                  </div>
                 </div>
+
+                <div className="status-legend">
+                  {d.status.map(x => (
+                    <div key={x.name}>
+                      <i
+                        style={{
+                          background:
+                            statusColors[String(x.name).toLowerCase()] || ORANGE
+                        }}
+                      />
+
+                      <span>
+                        <b>{nice(x.name)}</b>
+                        <small>
+                          {fmt(x.value)} (
+                          {pct(d.total ? x.value / d.total * 100 : 0)})
+                        </small>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
               </div>
+            </Panel>
 
-              {/* Regional Performance */}
-              <div className="chart-card">
-                <h3>Regional Performance</h3>
-                <p>
-                  {selectedRegion === 'All'
-                    ? 'Delivery volume by region'
-                    : `Delivery volume for ${regionLabel}`}
-                </p>
+            {/* VEHICLE TYPE */}
+            <Panel
+              title="Vehicle Type"
+              subtitle="Delivery volume by vehicle"
+              className="vehicle"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={d.vehicles} outerRadius="67%">
+                  <PolarGrid stroke="#444" />
 
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart
-                    data={regionalData}
-                    margin={{
-                      top: 10,
-                      right: 10,
-                      left: 10,
-                      bottom: 5
+                  <PolarAngleAxis
+                    dataKey="name"
+                    tick={{ fill: '#eee', fontSize: 11 }}
+                  />
+
+                  <Radar
+                    dataKey="value"
+                    stroke={ORANGE}
+                    fill={ORANGE}
+                    fillOpacity=".38"
+                    label={{
+                      fill: '#fff',
+                      fontSize: 10,
+                      position: 'outside',
+                      formatter: fmt
+                    }}
+                  />
+
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={fmt}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            </Panel>
+
+            {/* PACKAGE TYPE */}
+            <Panel
+              title="Package Type Analysis"
+              subtitle="Delivery volume by package category"
+              className="packages"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <Treemap
+                  data={packageData}
+                  dataKey="size"
+                  aspectRatio={1.6}
+                  stroke="none"
+                  content={<TreeCell />}
+                >
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={fmt}
+                  />
+                </Treemap>
+              </ResponsiveContainer>
+            </Panel>
+
+            {/* WEATHER CONDITIONS */}
+            <Panel
+              title="Weather Conditions"
+              subtitle="Delivery performance by weather"
+              className="weather"
+              legend={
+                <div className="legend-small">
+                  <span>🟠 Delivered</span>
+                  <span>🟡 Delayed</span>
+                  <span>🔴 Failed</span>
+                </div>
+              }
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={d.weatherStatus}
+                  margin={{ top: 20, right: 8, left: -18, bottom: 0 }}
+                  barGap={3}
+                >
+                  <CartesianGrid
+                    stroke="#333"
+                    vertical={false}
+                  />
+
+                  <XAxis
+                    dataKey="weather_condition"
+                    tick={{ fill: '#ddd', fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <YAxis
+                    tick={{ fill: '#aaa', fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={fmt}
+                  />
+
+                  <Bar
+                    dataKey="delivered"
+                    name="Delivered"
+                    fill={ORANGE}
+                    radius={[3, 3, 0, 0]}
+                    label={{
+                      position: 'top',
+                      fill: '#ffbf78',
+                      fontSize: 9,
+                      formatter: v =>
+                        v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v
+                    }}
+                  />
+
+                  <Bar
+                    dataKey="delayed"
+                    name="Delayed"
+                    fill={GOLD}
+                    radius={[3, 3, 0, 0]}
+                    label={{
+                      position: 'top',
+                      fill: '#ffe08b',
+                      fontSize: 9,
+                      formatter: v =>
+                        v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v
+                    }}
+                  />
+
+                  <Bar
+                    dataKey="failed"
+                    name="Failed"
+                    fill={RED}
+                    radius={[3, 3, 0, 0]}
+                    label={{
+                      position: 'top',
+                      fill: '#ff8c91',
+                      fontSize: 9,
+                      formatter: v =>
+                        v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v
+                    }}
+                  />
+
+                </BarChart>
+              </ResponsiveContainer>
+            </Panel>
+
+            {/* DELIVERY PARTNERS */}
+            <Panel
+              title="Delivery Partners"
+              subtitle="Performance by logistics partner"
+              className="partners"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={d.partners}
+                  layout="vertical"
+                  margin={{ top: 3, right: 27, left: 5, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    stroke="#333"
+                    horizontal={false}
+                  />
+
+                  <XAxis
+                    type="number"
+                    domain={[0, 100]}
+                    tickFormatter={v => v + '%'}
+                    tick={{ fill: '#aaa', fontSize: 10 }}
+                    axisLine={false}
+                  />
+
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={92}
+                    tick={{ fill: '#ddd', fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={v => [pct(v), 'Success rate']}
+                  />
+
+                  <Bar
+                    dataKey="on_time_rate"
+                    radius={[0, 7, 7, 0]}
+                    barSize={14}
+                    label={{
+                      position: 'right',
+                      fill: '#fff',
+                      fontSize: 10,
+                      formatter: v => Math.round(v) + '%'
                     }}
                   >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                    />
+                    {d.partners.map((x, i) => (
+                      <Cell
+                        key={x.name}
+                        fill={[
+                          ORANGE, GREEN, BLUE, '#963cff', '#ff5c8a'
+                        ][i % 5]}
+                      />
+                    ))}
+                  </Bar>
 
-                    <XAxis
-                      dataKey="region"
-                      tickFormatter={formatRegion}
-                    />
+                </BarChart>
+              </ResponsiveContainer>
+            </Panel>
 
-                    <YAxis tickFormatter={formatNumber} />
-
-                    <Tooltip
-                      formatter={(value) => [
-                        formatNumber(value),
-                        'Total Deliveries'
-                      ]}
-                      labelFormatter={formatRegion}
-                    />
-
-                    <Bar
-                      dataKey="total_deliveries"
-                      name="Total Deliveries"
-                      fill="#333333"
-                      radius={[5, 5, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-            </section>
-
-            {/* Quick Insights */}
-            <section
-              className="bottom-card"
-              style={{ marginTop: '24px' }}
+            {/* REGIONAL PERFORMANCE */}
+            <Panel
+              title="Regional Performance"
+              subtitle="Delivery distribution across regions"
+              className="regional"
             >
-              <h3>Quick Insights</h3>
-              <p>
-                Automatically calculated insights for {regionLabel}.
-              </p>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns:
-                    'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '16px',
-                  marginTop: '20px'
-                }}
-              >
-                <div
-                  style={{
-                    background: '#f5f5f5',
-                    padding: '18px',
-                    borderRadius: '10px'
-                  }}
+              <ResponsiveContainer width="100%" height="100%">
+                <ScatterChart
+                  margin={{ top: 12, right: 10, left: 0, bottom: 3 }}
                 >
-                  <p style={{ color: '#666', margin: 0 }}>
-                    Highest Delivery Status
-                  </p>
+                  <CartesianGrid stroke="#333" />
 
-                  <h2 style={{ margin: '10px 0' }}>
-                    {highestStatus
-                      ? highestStatus.name
-                      : 'No Data'}
-                  </h2>
+                  <XAxis
+                    type="number"
+                    dataKey="region_index"
+                    domain={[
+                      0,
+                      Math.max(4, ...d.scatter.map(x => x.region_index))
+                    ]}
+                    tickFormatter={v =>
+                      d.scatter.find(x => x.region_index === v)?.region || ''
+                    }
+                    tick={{ fill: '#ddd', fontSize: 10 }}
+                  />
 
-                  <span style={{ color: '#666' }}>
-                    {highestStatus
-                      ? `${formatNumber(highestStatus.value)} deliveries`
-                      : 'No delivery records'}
-                  </span>
-                </div>
+                  <YAxis
+                    type="number"
+                    dataKey="total_deliveries"
+                    tick={{ fill: '#aaa', fontSize: 10 }}
+                    axisLine={false}
+                  />
 
-                <div
-                  style={{
-                    background: '#f5f5f5',
-                    padding: '18px',
-                    borderRadius: '10px'
-                  }}
-                >
-                  <p style={{ color: '#666', margin: 0 }}>
-                    Delay Rate
-                  </p>
+                  <ZAxis
+                    dataKey="total_deliveries"
+                    range={[45, 100]}
+                  />
 
-                  <h2 style={{ margin: '10px 0' }}>
-                    {delayRate}%
-                  </h2>
+                  <Tooltip
+                    contentStyle={tip}
+                    formatter={fmt}
+                  />
 
-                  <span style={{ color: '#666' }}>
-                    Of total deliveries
-                  </span>
-                </div>
+                  <Scatter
+                    name="Delivered"
+                    data={d.scatter.filter(x => x.status === 'delivered')}
+                    fill={ORANGE}
+                  />
 
-                <div
-                  style={{
-                    background: '#f5f5f5',
-                    padding: '18px',
-                    borderRadius: '10px'
-                  }}
-                >
-                  <p style={{ color: '#666', margin: 0 }}>
-                    Delivery Success Rate
-                  </p>
+                  <Scatter
+                    name="Delayed"
+                    data={d.scatter.filter(x => x.status === 'delayed')}
+                    fill={BLUE}
+                  />
 
-                  <h2 style={{ margin: '10px 0' }}>
-                    {successRate}%
-                  </h2>
+                  <Scatter
+                    name="Failed"
+                    data={d.scatter.filter(x => x.status === 'failed')}
+                    fill={GREEN}
+                  />
 
-                  <span style={{ color: '#666' }}>
-                    Successfully delivered
-                  </span>
-                </div>
-              </div>
-            </section>
-          </>
-        )}
+                  <Legend
+                    wrapperStyle={{ fontSize: 10, color: '#ddd' }}
+                  />
+
+                </ScatterChart>
+              </ResponsiveContainer>
+            </Panel>
+
+          
+{/* QUICK INSIGHTS */}
+<Panel
+  title="Quick Insights"
+  subtitle="Signals from your delivery data"
+  className="route quick-insights"
+>
+
+  <div className="quick-insights-content">
+
+    {/* INSIGHT DETAILS - LEFT SIDE */}
+    <div className="quick-insight-list">
+
+      <div className="quick-insight-row">
+        <span>
+          <b>Delivery Success Rate</b>
+          <strong>{pct(success)}</strong>
+        </span>
+      </div>
+
+      <div className="quick-insight-row">
+        <span>
+          <b>Weather-Related Delays</b>
+          <strong>
+            {pct(d.insights.weather_delay_rate || 0)}
+          </strong>
+        </span>
+      </div>
+
+      <div className="quick-insight-row">
+        <span>
+          <b>Top Delivery Partner</b>
+          <strong className="orange-text">
+            {d.insights.top_partner || '—'}
+          </strong>
+        </span>
+      </div>
+
+    </div>
+
+    {/* GROWTH BAR CHART - RIGHT SIDE */}
+    <div className="quick-insight-visual">
+      <svg
+        viewBox="0 0 160 110"
+        role="img"
+        aria-label="Growing bar chart"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <defs>
+          <linearGradient
+            id="growthBars"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
+            <stop offset="0%" stopColor="#ff9a36" />
+            <stop offset="100%" stopColor="#a84900" />
+          </linearGradient>
+        </defs>
+
+        <path
+          d="M8 96 H153"
+          stroke="#49301d"
+          strokeWidth="1"
+        />
+
+        <rect x="17" y="72" width="17" height="24" rx="3" fill="url(#growthBars)" />
+        <rect x="44" y="59" width="17" height="37" rx="3" fill="url(#growthBars)" />
+        <rect x="71" y="43" width="17" height="53" rx="3" fill="url(#growthBars)" />
+        <rect x="98" y="26" width="17" height="70" rx="3" fill="url(#growthBars)" />
+        <rect x="125" y="9" width="17" height="87" rx="3" fill="url(#growthBars)" />
+
+        <path
+          d="M25 65 L52 52 L79 36 L106 19 L133 5"
+          fill="none"
+          stroke="#ffc247"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        <path
+          d="M125 5 H133 V13"
+          fill="none"
+          stroke="#ffc247"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+
+  </div>
+
+</Panel>
+
+          </section>
+
+          <footer className="footer" id="reports">
+            <span>DeliveryFlow Analytics</span>
+            <span>React · FastAPI · PostgreSQL</span>
+          </footer>
+
+        </>}
 
       </main>
     </div>
   );
 }
-
-export default App;
