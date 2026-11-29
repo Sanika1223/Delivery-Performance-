@@ -5,13 +5,19 @@ from database import get_db_connection
 
 app = FastAPI(title="Delivery Performance Dashboard API")
 
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://delivery-performance-frontend.vercel.app",
+        "https://delivery-performance-frontend-nd7qb7808.vercel.app",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 
 @app.get("/")
