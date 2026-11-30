@@ -2,6 +2,12 @@
 
 An interactive data analytics dashboard built to analyze delivery operations, monitor delivery performance, and identify operational trends across different regions, vehicles, weather conditions, and delivery partners.
 
+## Dashboard Preview
+
+![Dashboard Overview](screenshots/dashboard1.png)
+
+![Dashboard Analysis](screenshots/dashboard2.png)
+
 ## Project Overview
 
 The Delivery Performance Dashboard is a data analytics project built using a logistics dataset containing **25,000 delivery records**.
