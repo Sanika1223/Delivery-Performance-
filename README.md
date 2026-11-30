@@ -4,9 +4,9 @@ An interactive data analytics dashboard built to analyze delivery operations, mo
 
 ## Dashboard Preview
 
-![Dashboard Overview](screenshots/dashboard1.png)
+![Dashboard Overview](Screenshots/dashboard1.png)
 
-![Dashboard Analysis](screenshots/dashboard2.png)
+![Dashboard Analysis](Screenshots/dashboard2.png)
 
 ## Project Overview
 
