@@ -2,11 +2,11 @@
 
 An interactive data analytics dashboard built to analyze delivery operations, monitor delivery performance, and identify operational trends across different regions, vehicles, weather conditions, and delivery partners.
 
-## Dashboard Preview
+## Live Dashboard
 
-![Dashboard Overview](Screenshots/dashboard1.png)
+**Explore the live project:** [Delivery Performance Dashboard](https://delivery-performance-frontend.vercel.app/)
 
-![Dashboard Analysis](Screenshots/dashboard2.png)
+Visit the website to interact with the dashboard, explore delivery KPIs, analyse performance across regions, and use the available filters and visualisations.
 
 ## Project Overview
 
